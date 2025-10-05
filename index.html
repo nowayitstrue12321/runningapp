@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Walking Tracker</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Leaflet CSS for maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+     crossorigin=""/>
+
+    <!-- Custom Styles -->
+    <style>
+        html, body {
+            overflow: hidden; /* Prevents bouncing on mobile */
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background-color: #f9fafb;
+            border-radius: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans antialiased">
+    <div id="app" class="relative h-screen w-screen flex flex-col">
+        <!-- Map container -->
+        <div id="map" class="flex-grow z-0"></div>
+
+        <!-- Top Stats Overlay -->
+        <div class="absolute top-0 left-0 right-0 p-4 z-10">
+            <div class="container mx-auto">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white/90 backdrop-blur-sm rounded-xl shadow-lg p-4">
+                    <div class="text-center">
+                        <h3 class="text-gray-500 text-sm font-semibold uppercase">Duration</h3>
+                        <p id="duration" class="text-2xl font-bold text-gray-800">00:00:00</p>
+                    </div>
+                    <div class="text-center">
+                        <h3 class="text-gray-500 text-sm font-semibold uppercase">Distance</h3>
+                        <p id="distance" class="text-2xl font-bold text-gray-800">0.00 km</p>
+                    </div>
+                    <div class="text-center">
+                        <h3 class="text-gray-500 text-sm font-semibold uppercase">Speed</h3>
+                        <p id="speed" class="text-2xl font-bold text-gray-800">0.0 km/h</p>
+                    </div>
+                     <div class="text-center">
+                        <h3 id="status-title" class="text-gray-500 text-sm font-semibold uppercase">Status</h3>
+                        <p id="status" class="text-2xl font-bold text-yellow-500 capitalize">Ready</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls Overlay -->
+        <div class="absolute bottom-0 left-0 right-0 p-4 z-10">
+            <div class="container mx-auto flex justify-center items-center space-x-4">
+                <button id="startButton" class="bg-green-500 hover:bg-green-600 text-white font-bold rounded-full w-20 h-20 flex items-center justify-center shadow-lg transition-transform transform hover:scale-105">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                </button>
+                <button id="pauseButton" class="hidden bg-yellow-500 hover:bg-yellow-600 text-white font-bold rounded-full w-20 h-20 items-center justify-center shadow-lg transition-transform transform hover:scale-105">
+                     <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                </button>
+                <button id="stopButton" class="hidden bg-red-500 hover:bg-red-600 text-white font-bold rounded-full w-20 h-20 items-center justify-center shadow-lg transition-transform transform hover:scale-105">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Initial Loader/Message -->
+        <div id="loader" class="absolute inset-0 bg-white/80 z-20 flex flex-col items-center justify-center text-center p-4">
+            <svg class="animate-spin h-10 w-10 text-blue-500 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p id="loader-text" class="text-gray-700 font-semibold">Finding your location...</p>
+            <p class="text-gray-500 text-sm mt-2">Please allow location access. For best results, use this app outdoors with a clear view of the sky.</p>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+     crossorigin=""></script>
+    
+    <!-- App Logic -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- DOM Elements ---
+            const startButton = document.getElementById('startButton');
+            const pauseButton = document.getElementById('pauseButton');
+            const stopButton = document.getElementById('stopButton');
+            const durationEl = document.getElementById('duration');
+            const distanceEl = document.getElementById('distance');
+            const speedEl = document.getElementById('speed');
+            const statusEl = document.getElementById('status');
+            const statusTitleEl = document.getElementById('status-title');
+            const loader = document.getElementById('loader');
+            const loaderText = document.getElementById('loader-text');
+
+            // --- App State ---
+            let map;
+            let currentPositionMarker;
+            let routePolyline;
+            let watchId;
+            let timerInterval;
+            const MIN_ACCURACY_METERS = 25; // Minimum accuracy in meters to accept a point
+
+            let state = {
+                status: 'stopped', // 'stopped', 'running', 'paused'
+                startTime: null,
+                pausedTime: 0,
+                totalPausedDuration: 0,
+                distance: 0, 
+                routeCoordinates: [],
+            };
+            
+            // Geolocation options demanding high accuracy.
+            const geoOptions = {
+                enableHighAccuracy: true,
+                timeout: 20000, // Wait up to 20 seconds for a lock
+                maximumAge: 0   // Force a fresh location reading
+            };
+
+            // --- UI Update Functions ---
+            const updateUIForState = () => {
+                statusTitleEl.textContent = 'Status';
+                if (state.status === 'running') {
+                    startButton.classList.add('hidden');
+                    pauseButton.classList.add('flex');
+                    stopButton.classList.add('flex');
+                    statusEl.textContent = 'Walking';
+                    statusEl.className = 'text-2xl font-bold text-green-500 capitalize';
+                } else if (state.status === 'paused') {
+                    startButton.classList.remove('hidden'); 
+                    startButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+                    pauseButton.classList.add('hidden');
+                    stopButton.classList.add('flex');
+                    statusEl.textContent = 'Paused';
+                    statusEl.className = 'text-2xl font-bold text-yellow-500 capitalize';
+                } else { // stopped
+                    startButton.classList.remove('hidden');
+                    startButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+                    pauseButton.classList.add('hidden');
+                    stopButton.classList.add('hidden');
+                    statusEl.textContent = 'Ready';
+                    statusEl.className = 'text-2xl font-bold text-gray-500 capitalize';
+                }
+            };
+            
+            const updateMetrics = () => {
+                distanceEl.textContent = (state.distance / 1000).toFixed(2) + ' km';
+            };
+
+            const formatTime = (seconds) => {
+                const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
+                const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
+                const s = Math.floor(seconds % 60).toString().padStart(2, '0');
+                return `${h}:${m}:${s}`;
+            };
+
+            // --- Core Logic ---
+            const initMap = (lat, lng) => {
+                map = L.map('map').setView([lat, lng], 16);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                }).addTo(map);
+
+                const userIcon = L.icon({
+                    iconUrl: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#007BFF" width="36px" height="36px"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/><path d="M0 0h24v24H0z" fill="none"/></svg>'),
+                    iconSize: [36, 36],
+                    iconAnchor: [18, 36],
+                    popupAnchor: [0, -36]
+                });
+
+                currentPositionMarker = L.marker([lat, lng], {icon: userIcon}).addTo(map)
+                    .bindPopup("Waiting for accurate location...").openPopup();
+                
+                routePolyline = L.polyline([], { color: 'blue', weight: 5 }).addTo(map);
+
+                loader.style.display = 'none';
+            };
+
+            const startTracking = () => {
+                state.status = 'running';
+                if (!state.startTime) state.startTime = Date.now();
+                if (state.pausedTime > 0) {
+                    state.totalPausedDuration += Date.now() - state.pausedTime;
+                    state.pausedTime = 0;
+                }
+                updateUIForState();
+                startTimer();
+                watchId = navigator.geolocation.watchPosition(updatePosition, handleError, geoOptions);
+            };
+
+            const pauseTracking = () => {
+                state.status = 'paused';
+                state.pausedTime = Date.now();
+                if (watchId) navigator.geolocation.clearWatch(watchId);
+                clearInterval(timerInterval);
+                watchId = null;
+                updateUIForState();
+            };
+            
+            const stopTracking = () => {
+                state.status = 'stopped';
+                if (watchId) navigator.geolocation.clearWatch(watchId);
+                clearInterval(timerInterval);
+                watchId = null;
+                updateMetrics();
+                
+                state = {...state, startTime: null, pausedTime: 0, totalPausedDuration: 0, distance: 0, routeCoordinates: [] };
+                
+                durationEl.textContent = '00:00:00';
+                distanceEl.textContent = '0.00 km';
+                speedEl.textContent = '0.0 km/h';
+                updateUIForState();
+            };
+
+            const startTimer = () => {
+                if (timerInterval) clearInterval(timerInterval);
+                timerInterval = setInterval(() => {
+                    const elapsedSeconds = Math.floor((Date.now() - state.startTime - state.totalPausedDuration) / 1000);
+                    durationEl.textContent = formatTime(elapsedSeconds);
+                }, 1000);
+            };
+
+            const updatePosition = (position) => {
+                const { latitude, longitude, speed, accuracy } = position.coords;
+                
+                if (accuracy > MIN_ACCURACY_METERS) {
+                    statusTitleEl.textContent = 'GPS Accuracy';
+                    statusEl.textContent = `± ${accuracy.toFixed(0)} m`;
+                    statusEl.className = 'text-2xl font-bold text-orange-500 capitalize';
+                    currentPositionMarker.getPopup().setContent(`Waiting for better GPS signal... (±${accuracy.toFixed(0)}m)`).openPopup();
+                    return; // Reject this point, it's not accurate enough
+                }
+
+                updateUIForState();
+                currentPositionMarker.getPopup().setContent("You are here").openPopup();
+                
+                const newCoord = [latitude, longitude];
+                map.setView(newCoord, 17); // Zoom in a bit closer on update
+                currentPositionMarker.setLatLng(newCoord);
+                
+                if (state.routeCoordinates.length > 0) {
+                    const lastCoord = state.routeCoordinates[state.routeCoordinates.length - 1];
+                    state.distance += haversineDistance(lastCoord, newCoord);
+                }
+                
+                state.routeCoordinates.push(newCoord);
+                routePolyline.setLatLngs(state.routeCoordinates);
+                speedEl.textContent = speed ? (speed * 3.6).toFixed(1) + ' km/h' : '0.0 km/h';
+                updateMetrics();
+            };
+            
+            const handleError = (error) => {
+                console.error("Geolocation error: ", error);
+                let message = "Could not get your location. Please ensure location is enabled and permissions are granted.";
+                if (error.code === error.TIMEOUT) {
+                    message = "Location timed out. Try moving to an area with a clearer view of the sky and refresh the page.";
+                }
+                if (error.code === error.PERMISSION_DENIED) {
+                    message = "Location permission denied. Please enable it in your browser settings.";
+                }
+                loaderText.innerHTML = `<p class="text-red-500">${message}</p>`;
+            };
+
+            startButton.addEventListener('click', () => {
+                if ((state.status === 'stopped' || state.status === 'paused') && map) {
+                    if (state.status === 'stopped') {
+                        routePolyline.setLatLngs([]);
+                    }
+                    startTracking();
+                }
+            });
+            pauseButton.addEventListener('click', pauseTracking);
+            stopButton.addEventListener('click', stopTracking);
+
+            if (!navigator.geolocation) {
+                handleError({ message: "Geolocation is not supported by your browser." });
+            } else {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => initMap(position.coords.latitude, position.coords.longitude),
+                    handleError,
+                    geoOptions
+                );
+            }
+
+            const haversineDistance = (coords1, coords2) => {
+                const toRad = (x) => x * Math.PI / 180;
+                const R = 6371e3;
+                const dLat = toRad(coords2[0] - coords1[0]);
+                const dLon = toRad(coords2[1] - coords1[1]);
+                const lat1 = toRad(coords1[0]);
+                const lat2 = toRad(coords2[0]);
+                const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                return R * c;
+            };
+        });
+    </script>
+</body>
